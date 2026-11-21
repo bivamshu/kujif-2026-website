@@ -123,7 +123,6 @@ const initialForm = {
   industry: "",
   profile: "",
   address: "",
-  companySize: "",
   representativeName: "",
   designation: "",
   contactEmail: "",
@@ -423,7 +422,6 @@ function CompanyRegistrationForm() {
         industry: form.industry.trim(),
         profile: form.profile.trim(),
         address: form.address.trim(),
-        company_size: form.companySize.trim() || null,
 
         representative_name: form.representativeName.trim(),
         designation: form.designation.trim(),
@@ -513,14 +511,13 @@ function CompanyRegistrationForm() {
           </Field>
         </div>
 
-        <div className="grid gap-6 md:grid-cols-2">
-          <Field label="Industry / Sector" required>
-            <TextInput name="industry" value={form.industry} onChange={updateField} />
-          </Field>
-          <Field label="Company Size (Approximate Number of Employees)">
-            <TextInput name="companySize" value={form.companySize} onChange={updateField} placeholder="e.g. 50–100" />
-          </Field>
-        </div>
+        <Field label="Industry / Sector" required>
+          <TextInput
+            name="industry"
+            value={form.industry}
+            onChange={updateField}
+          />
+        </Field>
 
         <Field label="Brief Company Profile" required>
           <TextArea name="profile" value={form.profile} onChange={updateField} rows={5} />
