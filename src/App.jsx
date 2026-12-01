@@ -116,18 +116,42 @@ const employmentTypes = [
 const attendanceOptions = ["Yes", "No", "Not yet confirmed"];
 
 const initialForm = {
+  // Company details
   email: "",
   companyName: "",
   website: "",
   logoUrl: "",
   industry: "",
+  companySize: "",
   profile: "",
   address: "",
+
+  // Keep these temporarily for the existing form.
+  // We'll remove them when we replace the form component.
   representativeName: "",
   designation: "",
   contactEmail: "",
   phone: "",
   alternativePhone: "",
+
+  // Multiple representatives
+  contacts: [
+    {
+      id: crypto.randomUUID(),
+      fullName: "",
+      designation: "",
+      department: "",
+      email: "",
+      phone: "",
+      alternativePhone: "",
+      representativeRole: "Primary Contact",
+      isPrimary: true,
+      contactStatus: "confirmed",
+    },
+  ],
+
+  // Recruitment requirements
+  recruitmentIntent: "",
   opportunities: [],
   jobTitles: "",
   schools: [],
@@ -136,12 +160,14 @@ const initialForm = {
   workLocation: "",
   employmentType: "",
   additionalRecruitmentInfo: "",
+
+  // Fair participation
   attendingFair: "",
-  numberAttending: "",
-  attendingStaff: "",
   boothRequirements: "",
   transportation: "",
   pickupPoint: "",
+
+  // Declaration
   declaration: false,
 };
 
@@ -313,10 +339,18 @@ function FormSection({ number, title, description, children }) {
    Company registration form — Supabase integration kept
 ------------------------------------------------------- */
 
+
 function CompanyRegistrationForm() {
   const [form, setForm] = useState(initialForm);
+  const [step, setStep] = useState(1);
   const [submitting, setSubmitting] = useState(false);
   const [status, setStatus] = useState({ type: "", message: "" });
+
+  const steps = [
+    { number: 1, title: "Company Details", description: "Organization profile" },
+    { number: 2, title: "Contact Persons", description: "Representatives" },
+    { number: 3, title: "Requirements", description: "Recruitment and fair" },
+  ];
 
   function updateField(event) {
     const { name, value, type, checked } = event.target;
@@ -336,362 +370,732 @@ function CompanyRegistrationForm() {
     }));
   }
 
+  function updateContact(id, field, value) {
+    setForm((previous) => ({
+      ...previous,
+      contacts: previous.contacts.map((contact) =>
+        contact.id === id ? { ...contact, [field]: value } : contact
+      ),
+    }));
+  }
+
+  function addContact() {
+    setForm((previous) => ({
+      ...previous,
+      contacts: [
+        ...previous.contacts,
+        {
+          id: crypto.randomUUID(),
+          fullName: "",
+          designation: "",
+          department: "",
+          email: "",
+          phone: "",
+          alternativePhone: "",
+          representativeRole: "Representative",
+          isPrimary: false,
+          contactStatus: "pending",
+        },
+      ],
+    }));
+  }
+
+  function removeContact(id) {
+    setForm((previous) => ({
+      ...previous,
+      contacts: previous.contacts.filter((contact) => contact.id !== id),
+    }));
+  }
+
+  function validateStep() {
+    let missing = "";
+
+    if (step === 1) {
+      const required = [
+        ["Registration Email", form.email],
+        ["Company Name", form.companyName],
+        ["Industry / Sector", form.industry],
+        ["Company Profile", form.profile],
+        ["Company Address", form.address],
+      ];
+
+      missing = required.find(([, value]) => !String(value || "").trim())?.[0] || "";
+
+      if (!missing && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+        setStatus({ type: "error", message: "Please enter a valid registration email." });
+        return false;
+      }
+    }
+
+    if (step === 2) {
+      const primary = form.contacts.find((contact) => contact.isPrimary);
+
+      if (!primary) {
+        setStatus({ type: "error", message: "Please provide a primary contact." });
+        return false;
+      }
+
+      const required = [
+        ["Primary contact's full name", primary.fullName],
+        ["Primary contact's designation", primary.designation],
+        ["Primary contact's email", primary.email],
+        ["Primary contact's phone", primary.phone],
+      ];
+
+      missing = required.find(([, value]) => !String(value || "").trim())?.[0] || "";
+
+      if (!missing && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(primary.email.trim())) {
+        setStatus({ type: "error", message: "Please enter a valid primary contact email." });
+        return false;
+      }
+
+      if (!missing) {
+        for (const contact of form.contacts) {
+          if (contact.contactStatus === "confirmed" && !contact.isPrimary) {
+            if (!contact.fullName.trim() || !contact.designation.trim()) {
+              missing = "A confirmed additional representative needs a name and designation. Otherwise, mark their details as pending.";
+              break;
+            }
+
+            if (contact.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email.trim())) {
+              missing = "Please enter a valid email for each additional representative.";
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    if (step === 3) {
+      const required = [
+        ["Recruitment intent", form.recruitmentIntent],
+        ["Job Titles and Number of Vacancies", form.jobTitles],
+        ["Required Qualifications, Skills, and Experience", form.qualifications],
+        ["Physical fair attendance", form.attendingFair],
+        ["Transportation assistance", form.transportation],
+      ];
+
+      missing = required.find(([, value]) => !String(value || "").trim())?.[0] || "";
+
+      if (!missing && form.opportunities.length === 0) {
+        setStatus({ type: "error", message: "Please select at least one recruitment opportunity." });
+        return false;
+      }
+
+      if (!missing && form.schools.length === 0) {
+        setStatus({ type: "error", message: "Please select at least one relevant school or discipline." });
+        return false;
+      }
+
+      if (!missing && !form.declaration) {
+        setStatus({ type: "error", message: "Please accept the declaration before submitting." });
+        return false;
+      }
+    }
+
+    if (missing) {
+      setStatus({
+        type: "error",
+        message: `Please complete: ${missing}.`,
+      });
+      return false;
+    }
+
+    setStatus({ type: "", message: "" });
+    return true;
+  }
+
+  function nextStep() {
+    if (!validateStep()) return;
+    setStep((previous) => Math.min(previous + 1, 3));
+    window.scrollTo({ top: document.getElementById("register")?.offsetTop || 0, behavior: "smooth" });
+  }
+
+  function previousStep() {
+    setStatus({ type: "", message: "" });
+    setStep((previous) => Math.max(previous - 1, 1));
+    window.scrollTo({ top: document.getElementById("register")?.offsetTop || 0, behavior: "smooth" });
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
 
-    if (submitting) return;
-
-    setStatus({ type: "", message: "" });
-
-    const requiredFields = [
-      ["Email", form.email],
-      ["Company Name", form.companyName],
-      ["Industry / Sector", form.industry],
-      ["Brief Company Profile", form.profile],
-      ["Company Address", form.address],
-      ["Representative Name", form.representativeName],
-      ["Representative Designation", form.designation],
-      ["Company Contact Email", form.contactEmail],
-      ["Phone Number", form.phone],
-      ["Job Titles and Number of Vacancies", form.jobTitles],
-      ["Required Qualifications, Skills, and Experience", form.qualifications],
-      ["Physical fair attendance", form.attendingFair],
-      ["Transportation assistance", form.transportation],
-    ];
-
-    const missingField = requiredFields.find(
-      ([, value]) => !String(value || "").trim()
-    );
-
-    if (missingField) {
-      setStatus({
-        type: "error",
-        message: `Please complete the required field: ${missingField[0]}.`,
-      });
-      return;
-    }
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
-      setStatus({
-        type: "error",
-        message: "Please enter a valid email address.",
-      });
-      return;
-    }
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contactEmail.trim())) {
-      setStatus({
-        type: "error",
-        message: "Please enter a valid company contact email address.",
-      });
-      return;
-    }
-
-    if (form.opportunities.length === 0) {
-      setStatus({
-        type: "error",
-        message: "Please select at least one recruitment opportunity.",
-      });
-      return;
-    }
-
-    if (form.schools.length === 0) {
-      setStatus({
-        type: "error",
-        message: "Please select at least one relevant school or discipline.",
-      });
-      return;
-    }
-
-    if (!form.declaration) {
-      setStatus({
-        type: "error",
-        message: "Please accept the declaration before submitting.",
-      });
-      return;
-    }
+    if (submitting || !validateStep()) return;
 
     setSubmitting(true);
+    setStatus({ type: "", message: "" });
 
     try {
-      const registrationData = {
+      
+      const companyPayload = {
         email: form.email.trim(),
         company_name: form.companyName.trim(),
-        website: form.website.trim() || null,
-        logo_url: form.logoUrl.trim() || null,
+        website: form.website.trim(),
+        logo_url: form.logoUrl.trim(),
         industry: form.industry.trim(),
+        company_size: form.companySize,
         profile: form.profile.trim(),
         address: form.address.trim(),
-
-        representative_name: form.representativeName.trim(),
-        designation: form.designation.trim(),
-        contact_email: form.contactEmail.trim(),
-        phone: form.phone.trim(),
-        alternative_phone: form.alternativePhone.trim() || null,
+        recruitment_intent: form.recruitmentIntent,
 
         opportunities: form.opportunities.join(", "),
         job_titles: form.jobTitles.trim(),
         schools: form.schools.join(", "),
         qualifications: form.qualifications.trim(),
-        internship_details: form.internshipDetails.trim() || null,
-        work_location: form.workLocation.trim() || null,
-        employment_type: form.employmentType || null,
-        additional_recruitment_info:
-          form.additionalRecruitmentInfo.trim() || null,
+        internship_details: form.internshipDetails.trim(),
+        work_location: form.workLocation.trim(),
+        employment_type: form.employmentType,
+        additional_recruitment_info: form.additionalRecruitmentInfo.trim(),
 
         attending_fair: form.attendingFair,
-        number_attending: form.numberAttending.trim() || null,
-        attending_staff: form.attendingStaff.trim() || null,
-        booth_requirements: form.boothRequirements.trim() || null,
+        booth_requirements: form.boothRequirements.trim(),
         transportation: form.transportation,
-        pickup_point: form.pickupPoint.trim() || null,
-
+        pickup_point: form.pickupPoint.trim(),
         declaration: form.declaration,
       };
 
-      const { error } = await supabase
-        .from("company_registrations")
-        .insert([registrationData]);
+      const contactsPayload = form.contacts.map((contact) => ({
+        full_name: contact.fullName.trim(),
+        designation: contact.designation.trim(),
+        department: contact.department.trim(),
+        email: contact.email.trim(),
+        phone: contact.phone.trim(),
+        alternative_phone: contact.alternativePhone.trim(),
+        representative_role: contact.representativeRole,
+        is_primary: contact.isPrimary,
+        contact_status: contact.contactStatus,
+      }));
+
+
+      const { data, error } = await supabase.rpc("submit_company_registration", {
+        p_company: companyPayload,
+        p_contacts: contactsPayload,
+      });
 
       if (error) throw error;
 
       setStatus({
         type: "success",
-        message:
-          "Your company registration has been successfully submitted to KUJIF 2026. Thank you for registering!",
+        message: `Your company registration has been successfully submitted. Reference: ${data}`,
       });
 
-      setForm(initialForm);
+      setForm({
+        ...initialForm,
+        contacts: [
+          {
+            id: crypto.randomUUID(),
+            fullName: "",
+            designation: "",
+            department: "",
+            email: "",
+            phone: "",
+            alternativePhone: "",
+            representativeRole: "Primary Contact",
+            isPrimary: true,
+            contactStatus: "confirmed",
+          },
+        ],
+      });
+
+      setStep(1);
     } catch (error) {
       console.error("Supabase registration error:", error);
 
       setStatus({
         type: "error",
-        message:
-          error.message ||
-          "We could not submit your registration. Please try again.",
+        message: error.message || "We could not submit your registration. Please try again.",
       });
     } finally {
       setSubmitting(false);
     }
   }
 
+  const primaryContact = form.contacts.find((contact) => contact.isPrimary);
+
   return (
     <form
       onSubmit={handleSubmit}
       className="border border-[#D6DEE7] bg-white"
     >
+      {/* Form heading */}
       <div className="border-b border-[#DCE3EB] bg-[#F5F7FA] px-6 py-7 md:px-10">
         <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#1769C2]">
           KUJIF 2026
         </p>
         <h3 className="mt-2 font-serif text-2xl font-semibold text-[#193653]">
-          Company Registration Form
+          Company Registration
         </h3>
         <p className="mt-2 text-sm text-[#718096]">
-          Please complete all required fields marked with an asterisk (*).
+          Complete the following three steps to register your organization.
+          Fields marked with an asterisk (*) are required.
         </p>
       </div>
-
-      <FormSection number="01" title="Company Profile">
-        <Field label="Email" required>
-          <TextInput name="email" type="email" value={form.email} onChange={updateField} />
-        </Field>
-
-        <Field label="Company Name" required>
-          <TextInput name="companyName" value={form.companyName} onChange={updateField} />
-        </Field>
-
-        <div className="grid gap-6 md:grid-cols-2">
-          <Field label="Company Website">
-            <TextInput name="website" type="url" value={form.website} onChange={updateField} placeholder="https://" />
-          </Field>
-          <Field label="Company Logo URL">
-            <TextInput name="logoUrl" type="url" value={form.logoUrl} onChange={updateField} placeholder="https://" />
-          </Field>
-        </div>
-
-        <Field label="Industry / Sector" required>
-          <TextInput
-            name="industry"
-            value={form.industry}
-            onChange={updateField}
-          />
-        </Field>
-
-        <Field label="Brief Company Profile" required>
-          <TextArea name="profile" value={form.profile} onChange={updateField} rows={5} />
-        </Field>
-
-        <Field label="Company Address" required>
-          <TextInput name="address" value={form.address} onChange={updateField} />
-        </Field>
-      </FormSection>
-
-      <FormSection number="02" title="Company Representative">
-        <div className="grid gap-6 md:grid-cols-2">
-          <Field label="Representative Name" required>
-            <TextInput name="representativeName" value={form.representativeName} onChange={updateField} />
-          </Field>
-          <Field label="Representative Designation" required>
-            <TextInput name="designation" value={form.designation} onChange={updateField} />
-          </Field>
-          <Field label="Company Contact Email" required>
-            <TextInput name="contactEmail" type="email" value={form.contactEmail} onChange={updateField} />
-          </Field>
-          <Field label="Phone Number" required>
-            <TextInput name="phone" type="tel" value={form.phone} onChange={updateField} />
-          </Field>
-          <Field label="Alternative Contact Number">
-            <TextInput name="alternativePhone" type="tel" value={form.alternativePhone} onChange={updateField} />
-          </Field>
-        </div>
-      </FormSection>
-
-      <FormSection number="03" title="Recruitment Requirements">
-        <Field label="What opportunities are you offering?" required hint="Select all that apply.">
-          <ChoiceGroup
-            name="opportunities"
-            options={recruitmentOptions}
-            values={form.opportunities}
-            onChange={(value) => toggleArrayValue("opportunities", value)}
-          />
-        </Field>
-
-        <Field label="Job Titles and Number of Vacancies" required>
-          <TextArea name="jobTitles" value={form.jobTitles} onChange={updateField} rows={5} placeholder="List each position and the number of vacancies." />
-        </Field>
-
-        <Field label="Relevant Schools / Disciplines" required hint="Select all that apply.">
-          <ChoiceGroup
-            name="schools"
-            options={schools}
-            values={form.schools}
-            onChange={(value) => toggleArrayValue("schools", value)}
-          />
-        </Field>
-
-        <Field label="Required Qualifications, Skills, and Experience" required>
-          <TextArea name="qualifications" value={form.qualifications} onChange={updateField} rows={5} />
-        </Field>
-
-        <Field label="Internship Duration and Stipend (if applicable)">
-          <TextArea name="internshipDetails" value={form.internshipDetails} onChange={updateField} rows={3} />
-        </Field>
-
-        <div className="grid gap-6 md:grid-cols-2">
-          <Field label="Work Location">
-            <TextInput name="workLocation" value={form.workLocation} onChange={updateField} />
-          </Field>
-
-          <Field label="Employment Type">
-            <select
-              className={inputClass}
-              name="employmentType"
-              value={form.employmentType}
-              onChange={updateField}
-            >
-              <option value="">Select an option</option>
-              {employmentTypes.map((option) => (
-                <option key={option} value={option}>{option}</option>
-              ))}
-            </select>
-          </Field>
-        </div>
-
-        <Field label="Additional Recruitment Information">
-          <TextArea name="additionalRecruitmentInfo" value={form.additionalRecruitmentInfo} onChange={updateField} rows={4} />
-        </Field>
-      </FormSection>
-
-      <FormSection number="04" title="KUJIF 2026 Participation">
-        <Field label="Will your company attend the physical fair?" required>
-          <RadioGroup
-            name="attendingFair"
-            options={attendanceOptions}
-            value={form.attendingFair}
-            onChange={(value) => setForm((previous) => ({ ...previous, attendingFair: value }))}
-          />
-        </Field>
-
-        <Field label="Number of Company Representatives Attending">
-          <TextInput name="numberAttending" value={form.numberAttending} onChange={updateField} placeholder="e.g. 3" />
-        </Field>
-
-        <Field label="Names and Designations of Staff Attending">
-          <TextArea name="attendingStaff" value={form.attendingStaff} onChange={updateField} rows={3} />
-        </Field>
-
-        <Field label="Booth, Equipment, or Other Special Requirements">
-          <TextArea name="boothRequirements" value={form.boothRequirements} onChange={updateField} rows={3} />
-        </Field>
-
-        <Field label="Will your company require transportation assistance?" required>
-          <RadioGroup
-            name="transportation"
-            options={attendanceOptions}
-            value={form.transportation}
-            onChange={(value) => setForm((previous) => ({ ...previous, transportation: value }))}
-          />
-        </Field>
-
-        <Field label="Nearby Main Road / Preferred Pickup Point">
-          <TextInput name="pickupPoint" value={form.pickupPoint} onChange={updateField} />
-        </Field>
-      </FormSection>
-
-      <FormSection number="05" title="Declaration">
-        <label className="flex cursor-pointer items-start gap-4 border border-[#DCE2E9] bg-[#F7F9FB] p-5">
-          <input
-            type="checkbox"
-            name="declaration"
-            checked={form.declaration}
-            onChange={updateField}
-            className="mt-1 h-5 w-5 accent-[#1769C2]"
-            required
-          />
-          <span className="text-sm leading-7 text-[#40536A]">
-            I confirm that the information provided is accurate and that our
-            organization agrees to be contacted by the KUJIF team regarding
-            this registration. <span className="font-bold text-red-600">*</span>
-          </span>
-        </label>
-      </FormSection>
-
-      <div className="bg-[#F5F7FA] px-6 py-8 md:px-10">
-        {status.message && (
-          <div
-            role="status"
-            aria-live="polite"
-            className={`mb-6 border p-4 text-sm leading-6 ${
-              status.type === "success"
-                ? "border-green-200 bg-green-50 text-green-800"
-                : "border-red-200 bg-red-50 text-red-700"
-            }`}
-          >
-            {status.message}
-          </div>
-        )}
-
-        <div className="flex flex-col items-start justify-between gap-5 md:flex-row md:items-center">
-          <p className="max-w-lg text-xs leading-6 text-[#718096]">
-            Please review your information before submitting. The KUJIF team
-            may contact your organization using the details provided.
+            
+      {/* Progress indicator */}
+      <div className="px-6 pt-6 md:px-10">
+        <div className="mb-4">
+          <p className="text-xs font-semibold text-[#718096]">
+            STEP {step} OF 3
           </p>
+        </div>
+
+        <div className="mb-6 h-1.5 overflow-hidden bg-[#E2E8F0]">
+          <div
+            className="h-full bg-[#1769C2] transition-all duration-300"
+            style={{ width: `${(step / 3) * 100}%` }}
+          />
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          {steps.map((item) => (
+            <button
+              key={item.number}
+              type="button"
+              onClick={() => {
+                if (item.number < step) {
+                  setStep(item.number);
+                  setStatus({ type: "", message: "" });
+                }
+              }}
+              className={`border-t-2 pt-3 text-left ${
+                step === item.number
+                  ? "border-[#1769C2]"
+                  : step > item.number
+                    ? "border-[#6B91B8]"
+                    : "border-[#DCE2E9]"
+              }`}
+            >
+              <span
+                className={`text-xs font-bold ${
+                  step === item.number ? "text-[#1769C2]" : "text-[#8492A2]"
+                }`}
+              >
+                0{item.number}
+              </span>
+
+              <p
+                className={`mt-1 text-xs font-semibold sm:text-sm ${
+                  step === item.number ? "text-[#193653]" : "text-[#718096]"
+                }`}
+              >
+                {item.title}
+              </p>
+
+              <p className="mt-1 hidden text-xs text-[#8492A2] sm:block">
+                {item.description}
+              </p>
+            </button>
+          ))}
+        </div>
+      </div>
+
+
+      {/* STEP 1: COMPANY DETAILS */}
+      {step === 1 && (
+        <FormSection
+          number="01"
+          title="Company Details"
+          description="Tell us about your organization and how the KUJIF team can reach you."
+        >
+          <Field label="Registration / Organizational Email" required>
+            <TextInput name="email" type="email" value={form.email} onChange={updateField} />
+          </Field>
+
+          <Field label="Company Name" required>
+            <TextInput name="companyName" value={form.companyName} onChange={updateField} />
+          </Field>
+
+          <div className="grid gap-6 md:grid-cols-2">
+            <Field label="Company Website">
+              <TextInput name="website" type="url" value={form.website} onChange={updateField} placeholder="https://" />
+            </Field>
+            <Field label="Company Logo URL">
+              <TextInput name="logoUrl" type="url" value={form.logoUrl} onChange={updateField} placeholder="https://" />
+            </Field>
+          </div>
+
+          <div className="grid gap-6 md:grid-cols-2">
+            <Field label="Industry / Sector" required>
+              <TextInput name="industry" value={form.industry} onChange={updateField} placeholder="e.g. Information Technology" />
+            </Field>
+
+            <Field label="Company Size">
+              <select className={inputClass} name="companySize" value={form.companySize} onChange={updateField}>
+                <option value="">Select company size</option>
+                <option value="1–10 employees">1–10 employees</option>
+                <option value="11–50 employees">11–50 employees</option>
+                <option value="51–100 employees">51–100 employees</option>
+                <option value="101–500 employees">101–500 employees</option>
+                <option value="501–1000 employees">501–1000 employees</option>
+                <option value="More than 1000 employees">More than 1000 employees</option>
+              </select>
+            </Field>
+          </div>
+
+          <Field label="Brief Company Profile" required hint="Describe your organization, its work, products or services, and areas of operation.">
+            <TextArea name="profile" value={form.profile} onChange={updateField} rows={5} />
+          </Field>
+
+          <Field label="Company Address" required>
+            <TextInput name="address" value={form.address} onChange={updateField} />
+          </Field>
+        </FormSection>
+      )}
+
+      {/* STEP 2: CONTACT PERSONS */}
+      {step === 2 && (
+        <FormSection
+          number="02"
+          title="Contact Persons"
+          description="Add the people KUJIF should coordinate with. You can add multiple representatives from your organization."
+        >
+          <div className="border border-[#DCE2E9] bg-[#F7F9FB] p-4 text-sm leading-6 text-[#586A7E]">
+            Your organization must provide one primary contact with complete details.
+            If you do not yet know the details of additional representatives, you can
+            add them as pending and update their information later.
+          </div>
+
+          {form.contacts.map((contact, index) => (
+            <div key={contact.id} className="border border-[#DCE2E9] p-5 md:p-6">
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#1769C2]">
+                    {contact.isPrimary ? "Primary Contact" : `Representative ${index + 1}`}
+                  </p>
+                  <h4 className="mt-1 font-serif text-lg font-semibold text-[#193653]">
+                    {contact.isPrimary ? "Main point of contact" : "Additional representative"}
+                  </h4>
+                </div>
+
+                {!contact.isPrimary && (
+                  <button
+                    type="button"
+                    onClick={() => removeContact(contact.id)}
+                    className="text-xs font-semibold text-red-600 hover:text-red-800"
+                  >
+                    Remove representative
+                  </button>
+                )}
+              </div>
+
+              {!contact.isPrimary && (
+                <div className="mb-5">
+                  <Field label="Representative information status">
+                    <select
+                      className={inputClass}
+                      value={contact.contactStatus}
+                      onChange={(event) => updateContact(contact.id, "contactStatus", event.target.value)}
+                    >
+                      <option value="confirmed">Details available</option>
+                      <option value="pending">Details to be provided later</option>
+                    </select>
+                  </Field>
+                </div>
+              )}
+
+              {contact.contactStatus === "pending" && !contact.isPrimary && (
+                <div className="mb-5 border-l-2 border-[#1769C2] bg-[#F5F7FA] p-4 text-sm leading-6 text-[#586A7E]">
+                  This representative has been added as pending. You can leave
+                  their details blank for now. The KUJIF team will need the
+                  information before final coordination.
+                </div>
+              )}
+
+              <div className="grid gap-5 md:grid-cols-2">
+                <Field label="Full Name" required={contact.isPrimary || contact.contactStatus === "confirmed"}>
+                  <TextInput
+                    value={contact.fullName}
+                    onChange={(event) => updateContact(contact.id, "fullName", event.target.value)}
+                    placeholder="Full name"
+                  />
+                </Field>
+
+                <Field label="Designation" required={contact.isPrimary || contact.contactStatus === "confirmed"}>
+                  <TextInput
+                    value={contact.designation}
+                    onChange={(event) => updateContact(contact.id, "designation", event.target.value)}
+                    placeholder="e.g. HR Manager"
+                  />
+                </Field>
+
+                <Field label="Department">
+                  <TextInput
+                    value={contact.department}
+                    onChange={(event) => updateContact(contact.id, "department", event.target.value)}
+                    placeholder="e.g. Human Resources"
+                  />
+                </Field>
+
+                <Field label="Representative Role">
+                  <select
+                    className={inputClass}
+                    value={contact.representativeRole}
+                    onChange={(event) => updateContact(contact.id, "representativeRole", event.target.value)}
+                  >
+                    <option value="Primary Contact">Primary Contact</option>
+                    <option value="HR / Recruitment">HR / Recruitment</option>
+                    <option value="Management">Management</option>
+                    <option value="Technical Interviewer">Technical Interviewer</option>
+                    <option value="Company Representative">Company Representative</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </Field>
+
+                <Field label="Email Address" required={contact.isPrimary}>
+                  <TextInput
+                    type="email"
+                    value={contact.email}
+                    onChange={(event) => updateContact(contact.id, "email", event.target.value)}
+                    placeholder="name@company.com"
+                  />
+                </Field>
+
+                <Field label="Phone Number" required={contact.isPrimary}>
+                  <TextInput
+                    type="tel"
+                    value={contact.phone}
+                    onChange={(event) => updateContact(contact.id, "phone", event.target.value)}
+                    placeholder="+977"
+                  />
+                </Field>
+
+                <Field label="Alternative Phone Number">
+                  <TextInput
+                    type="tel"
+                    value={contact.alternativePhone}
+                    onChange={(event) => updateContact(contact.id, "alternativePhone", event.target.value)}
+                  />
+                </Field>
+              </div>
+            </div>
+          ))}
 
           <button
-            type="submit"
-            disabled={submitting}
-            className="inline-flex w-full items-center justify-center gap-3 bg-[#1769C2] px-8 py-4 text-sm font-semibold text-white transition hover:bg-[#12549D] disabled:cursor-not-allowed disabled:opacity-60 md:w-auto"
+            type="button"
+            onClick={addContact}
+            className="flex w-full items-center justify-center gap-2 border border-dashed border-[#9EB4CB] px-5 py-4 text-sm font-semibold text-[#1769C2] transition hover:border-[#1769C2] hover:bg-[#F5F7FA]"
           >
-            {submitting ? "Submitting..." : "Submit company registration"}
-            {!submitting && <ArrowIcon />}
+            <span className="text-lg">+</span>
+            Add another representative
           </button>
+
+          <p className="text-xs leading-5 text-[#718096]">
+            The primary contact is the person KUJIF will contact first.
+            Additional representatives can be updated later through the
+            registration coordination process.
+          </p>
+        </FormSection>
+      )}
+
+      {/* STEP 3: RECRUITMENT AND FAIR REQUIREMENTS */}
+      {step === 3 && (
+        <>
+          <FormSection
+  number="03A"
+  title="Recruitment & Talent Scouting"
+  description="Tell us what kinds of candidates your organization is looking to connect with."
+>
+  {/* NEW: Recruitment intent */}
+            <Field
+              label="What is your organization's primary objective at KUJIF?"
+              required
+              hint="Please indicate whether your organization is actively recruiting or primarily interested in identifying potential candidates."
+            >
+              <RadioGroup
+                name="recruitmentIntent"
+                options={["Hiring", "Talent Scouting"]}
+                value={
+                  form.recruitmentIntent === "hiring"
+                    ? "Hiring"
+                    : form.recruitmentIntent === "talent_scouting"
+                      ? "Talent Scouting"
+                      : ""
+                }
+                onChange={(value) =>
+                  setForm((previous) => ({
+                    ...previous,
+                    recruitmentIntent:
+                      value === "Hiring" ? "hiring" : "talent_scouting",
+                  }))
+                }
+              />
+            </Field>
+
+  {/* EXISTING: Keep the rest of the fields unchanged */}
+            <Field label="What opportunities are you offering?" required hint="Select all that apply.">
+              <ChoiceGroup
+                name="opportunities"
+                options={recruitmentOptions}
+                values={form.opportunities}
+                onChange={(value) => toggleArrayValue("opportunities", value)}
+              />
+            </Field>
+
+            <Field label="Job Titles and Number of Vacancies" required>
+              <TextArea name="jobTitles" value={form.jobTitles} onChange={updateField} rows={5} placeholder="List each position, number of vacancies, and any relevant details." />
+            </Field>
+
+            <Field label="Relevant Schools / Disciplines" required hint="Select all that apply.">
+              <ChoiceGroup
+                name="schools"
+                options={schools}
+                values={form.schools}
+                onChange={(value) => toggleArrayValue("schools", value)}
+              />
+            </Field>
+
+            <Field label="Required Qualifications, Skills, and Experience" required>
+              <TextArea name="qualifications" value={form.qualifications} onChange={updateField} rows={5} />
+            </Field>
+
+            <Field label="Internship Duration and Stipend (if applicable)">
+              <TextArea name="internshipDetails" value={form.internshipDetails} onChange={updateField} rows={3} />
+            </Field>
+
+            <div className="grid gap-6 md:grid-cols-2">
+              <Field label="Work Location">
+                <TextInput name="workLocation" value={form.workLocation} onChange={updateField} />
+              </Field>
+
+              <Field label="Employment Type">
+                <select className={inputClass} name="employmentType" value={form.employmentType} onChange={updateField}>
+                  <option value="">Select an option</option>
+                  {employmentTypes.map((option) => (
+                    <option key={option} value={option}>{option}</option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+
+            <Field label="Additional Recruitment Information">
+              <TextArea name="additionalRecruitmentInfo" value={form.additionalRecruitmentInfo} onChange={updateField} rows={4} placeholder="Any additional information about your recruitment plans or candidate requirements." />
+            </Field>
+          </FormSection>
+
+          <FormSection
+            number="03B"
+            title="KUJIF Fair Participation"
+            description="Let us know how your organization plans to participate and what support it may need."
+          >
+            <Field label="Will your company attend the physical fair?" required>
+              <RadioGroup
+                name="attendingFair"
+                options={attendanceOptions}
+                value={form.attendingFair}
+                onChange={(value) => setForm((previous) => ({ ...previous, attendingFair: value }))}
+              />
+            </Field>
+
+            <Field label="Booth, Equipment, or Other Special Requirements">
+              <TextArea name="boothRequirements" value={form.boothRequirements} onChange={updateField} rows={3} placeholder="Describe any booth setup, power, furniture, equipment, or other requirements." />
+            </Field>
+
+            <Field label="Will your company require transportation assistance?" required>
+              <RadioGroup
+                name="transportation"
+                options={attendanceOptions}
+                value={form.transportation}
+                onChange={(value) => setForm((previous) => ({ ...previous, transportation: value }))}
+              />
+            </Field>
+
+            <Field label="Nearby Main Road / Preferred Pickup Point">
+              <TextInput name="pickupPoint" value={form.pickupPoint} onChange={updateField} />
+            </Field>
+          </FormSection>
+
+          <FormSection number="03C" title="Declaration">
+            <label className="flex cursor-pointer items-start gap-4 border border-[#DCE2E9] bg-[#F7F9FB] p-5">
+              <input
+                type="checkbox"
+                name="declaration"
+                checked={form.declaration}
+                onChange={updateField}
+                className="mt-1 h-5 w-5 accent-[#1769C2]"
+              />
+              <span className="text-sm leading-7 text-[#40536A]">
+                I confirm that the information provided is accurate and that
+                our organization agrees to be contacted by the KUJIF team
+                regarding this registration. <span className="font-bold text-red-600">*</span>
+              </span>
+            </label>
+          </FormSection>
+
+          {/* Submission review */}
+          <div className="border-t border-[#E1E6EC] bg-[#F7F9FB] px-6 py-7 md:px-10">
+            <h4 className="font-serif text-lg font-semibold text-[#193653]">
+              Registration review
+            </h4>
+            <div className="mt-4 grid gap-3 text-sm text-[#586A7E] sm:grid-cols-2">
+              <p><strong className="text-[#193653]">Company:</strong> {form.companyName || "Not provided"}</p>
+              <p><strong className="text-[#193653]">Registration email:</strong> {form.email || "Not provided"}</p>
+              <p><strong className="text-[#193653]">Representatives:</strong> {form.contacts.length}</p>
+              <p><strong className="text-[#193653]">Primary contact:</strong> {primaryContact?.fullName || "Not provided"}</p>
+              <p><strong className="text-[#193653]">Recruitment interests:</strong> {form.opportunities.join(", ") || "Not selected"}</p>
+              <p><strong className="text-[#193653]">Physical attendance:</strong> {form.attendingFair || "Not selected"}</p>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Status messages */}
+      {status.message && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`mx-6 mt-6 border p-4 text-sm leading-6 md:mx-10 ${
+            status.type === "success"
+              ? "border-green-200 bg-green-50 text-green-800"
+              : "border-red-200 bg-red-50 text-red-700"
+          }`}
+        >
+          {status.message}
+        </div>
+      )}
+
+      {/* Navigation buttons */}
+      <div className="flex flex-col items-start justify-between gap-5 bg-[#F5F7FA] px-6 py-8 sm:flex-row sm:items-center md:px-10">
+        <p className="max-w-lg text-xs leading-6 text-[#718096]">
+          Your information will be submitted securely to the KUJIF registration
+          database. You can return to previous steps to review your answers.
+        </p>
+
+        <div className="flex w-full flex-col-reverse gap-3 sm:w-auto sm:flex-row">
+          {step > 1 && (
+            <button
+              type="button"
+              onClick={previousStep}
+              disabled={submitting}
+              className="border border-[#CBD5E1] px-6 py-4 text-sm font-semibold text-[#193653] transition hover:border-[#1769C2]"
+            >
+              Back
+            </button>
+          )}
+
+          {step < 3 ? (
+            <button
+              type="button"
+              onClick={nextStep}
+              className="inline-flex items-center justify-center gap-3 bg-[#1769C2] px-8 py-4 text-sm font-semibold text-white transition hover:bg-[#12549D]"
+            >
+              Continue <ArrowIcon />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={submitting}
+              className="inline-flex items-center justify-center gap-3 bg-[#1769C2] px-8 py-4 text-sm font-semibold text-white transition hover:bg-[#12549D] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {submitting ? "Submitting..." : "Submit company registration"}
+              {!submitting && <ArrowIcon />}
+            </button>
+          )}
         </div>
       </div>
     </form>
   );
 }
+
 
 /* -------------------------------------------------------
    Main website
